@@ -1,0 +1,6 @@
+{
+  "name": "DriveQR",
+  "description": "Dynamic NPCI-compliant UPI Payment QR Code Generator with real-time database transaction tracking and 5-minute QR expiry timer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

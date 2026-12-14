@@ -1,0 +1,244 @@
+{
+  "entities": {
+    "Merchant": {
+      "title": "Merchant",
+      "description": "Saved UPI payee profile belonging to an authenticated merchant user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the owning merchant user."
+        },
+        "payeeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display payee or business name encoded in UPI QR links."
+        },
+        "upiId": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120,
+          "pattern": "^[a-zA-Z0-9.\\-_]{2,256}@[a-zA-Z]{2,64}$",
+          "description": "NPCI-compliant Virtual Payment Address (VPA)."
+        },
+        "defaultNote": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Optional default payment reference note."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether the saved profile is active."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the merchant profile was saved."
+        }
+      },
+      "required": ["ownerId", "payeeName", "upiId", "defaultNote", "active", "createdAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Immutable-by-default UPI QR payment transaction ledger entry with terminal state locking.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the merchant who generated the QR."
+        },
+        "txnRef": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 64,
+          "pattern": "^DQR-[0-9]{13}-[A-Z0-9]{6}$",
+          "description": "Unique DriveQR transaction reference ID."
+        },
+        "merchantId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional linked saved merchant document ID or empty string."
+        },
+        "upiId": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120,
+          "pattern": "^[a-zA-Z0-9.\\-_]{2,256}@[a-zA-Z]{2,64}$",
+          "description": "Payee UPI ID encoded in the QR code."
+        },
+        "payeeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Payee name encoded in the QR code."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Exact locked INR payment amount (> 0 and <= 100000)."
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["INR"],
+          "maxLength": 3,
+          "description": "Transaction currency code."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Optional transaction note."
+        },
+        "upiUri": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 512,
+          "description": "Standard NPCI UPI deep link encoded inside the QR image."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["GENERATED", "PAID", "EXPIRED"],
+          "maxLength": 16,
+          "description": "Lifecycle status of the dynamic QR transaction."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the QR code was generated."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest status update."
+        },
+        "payerName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Customer name recorded upon payment confirmation."
+        },
+        "payerUpiId": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional customer UPI ID recorded upon settlement."
+        },
+        "utrNumber": {
+          "type": "string",
+          "maxLength": 36,
+          "pattern": "^[a-zA-Z0-9\\-_]{6,36}$",
+          "description": "Bank/UPI UTR reference recorded upon settlement."
+        },
+        "paidAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when customer payment was confirmed."
+        }
+      },
+      "required": [
+        "ownerId",
+        "txnRef",
+        "merchantId",
+        "upiId",
+        "payeeName",
+        "amount",
+        "currency",
+        "note",
+        "upiUri",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Append-only customer payment settlement receipt linked 1:1 with a paid transaction.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the owning merchant."
+        },
+        "txnRef": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 64,
+          "pattern": "^DQR-[0-9]{13}-[A-Z0-9]{6}$",
+          "description": "Matching DriveQR transaction reference ID."
+        },
+        "upiId": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120,
+          "pattern": "^[a-zA-Z0-9.\\-_]{2,256}@[a-zA-Z]{2,64}$",
+          "description": "Merchant UPI ID credited by the payment."
+        },
+        "payeeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Merchant display name credited by the payment."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Exact INR amount settled, matching the parent transaction."
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["INR"],
+          "maxLength": 3,
+          "description": "Currency code."
+        },
+        "payerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Customer payer name."
+        },
+        "payerUpiId": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional customer UPI ID."
+        },
+        "utrNumber": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 36,
+          "pattern": "^[a-zA-Z0-9\\-_]{6,36}$",
+          "description": "Unique Transaction Reference (UTR) / UPI reference number."
+        },
+        "paidAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of settlement."
+        }
+      },
+      "required": [
+        "ownerId",
+        "txnRef",
+        "upiId",
+        "payeeName",
+        "amount",
+        "currency",
+        "payerName",
+        "payerUpiId",
+        "utrNumber",
+        "paidAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/merchants/{merchantId}": {
+      "schema": { "$ref": "#/entities/Merchant" },
+      "description": "Saved merchant UPI ID profiles scoped strictly to their authenticated owner."
+    },
+    "/transactions/{txnRef}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Dynamic UPI QR code transaction records scoped strictly to their authenticated owner."
+    },
+    "/payments/{txnRef}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Immutable customer scan-and-pay settlement records written atomically with transaction status updates."
+    }
+  }
+}

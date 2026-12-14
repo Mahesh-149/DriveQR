@@ -1,0 +1,208 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core identity & format primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTxnRef(ref) {
+      return ref is string && ref.size() >= 10 && ref.size() <= 64 && ref.matches('^DQR-[0-9]{13}-[A-Z0-9]{6}$');
+    }
+
+    function isValidUpiId(upi) {
+      return upi is string && upi.size() >= 5 && upi.size() <= 120 && upi.matches('^[a-zA-Z0-9.\\-_]{2,256}@[a-zA-Z]{2,64}$');
+    }
+
+    function isValidAmount(amt) {
+      return (amt is int || amt is float) && amt > 0 && amt <= 100000;
+    }
+
+    function isValidUtr(utr) {
+      return utr is string && utr.size() >= 6 && utr.size() <= 36 && utr.matches('^[a-zA-Z0-9\\-_]{6,36}$');
+    }
+
+    // Validation Blueprint: Merchant
+    function isValidMerchant(data) {
+      return data.keys().hasAll(['ownerId', 'payeeName', 'upiId', 'defaultNote', 'active', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'payeeName', 'upiId', 'defaultNote', 'active', 'createdAt'])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.payeeName is string && data.payeeName.size() >= 1 && data.payeeName.size() <= 80
+        && isValidUpiId(data.upiId)
+        && data.defaultNote is string && data.defaultNote.size() <= 100
+        && data.active is bool
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: Transaction (create & update)
+    function isValidTransaction(data, txnRef) {
+      return data.keys().hasAll([
+          'ownerId', 'txnRef', 'merchantId', 'upiId', 'payeeName',
+          'amount', 'currency', 'note', 'upiUri', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'txnRef', 'merchantId', 'upiId', 'payeeName',
+          'amount', 'currency', 'note', 'upiUri', 'status', 'createdAt', 'updatedAt',
+          'payerName', 'payerUpiId', 'utrNumber', 'paidAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && isValidTxnRef(data.txnRef) && data.txnRef == txnRef
+        && data.merchantId is string && data.merchantId.size() <= 128
+        && isValidUpiId(data.upiId)
+        && data.payeeName is string && data.payeeName.size() >= 1 && data.payeeName.size() <= 80
+        && isValidAmount(data.amount)
+        && data.currency is string && data.currency.size() == 3 && data.currency == 'INR'
+        && data.note is string && data.note.size() <= 100
+        && data.upiUri is string && data.upiUri.size() >= 10 && data.upiUri.size() <= 512 && data.upiUri.matches('^upi://pay\\?.*$')
+        && data.status is string && data.status.size() <= 16 && data.status in ['GENERATED', 'PAID', 'EXPIRED']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('payerName' in data) || (data.payerName is string && data.payerName.size() >= 1 && data.payerName.size() <= 80))
+        && (!('payerUpiId' in data) || (data.payerUpiId is string && data.payerUpiId.size() <= 120))
+        && (!('utrNumber' in data) || isValidUtr(data.utrNumber))
+        && (!('paidAt' in data) || data.paidAt is timestamp);
+    }
+
+    // Validation Blueprint: Payment
+    function isValidPayment(data, txnRef) {
+      return data.keys().hasAll([
+          'ownerId', 'txnRef', 'upiId', 'payeeName', 'amount', 'currency',
+          'payerName', 'payerUpiId', 'utrNumber', 'paidAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'txnRef', 'upiId', 'payeeName', 'amount', 'currency',
+          'payerName', 'payerUpiId', 'utrNumber', 'paidAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && isValidTxnRef(data.txnRef) && data.txnRef == txnRef
+        && isValidUpiId(data.upiId)
+        && data.payeeName is string && data.payeeName.size() >= 1 && data.payeeName.size() <= 80
+        && isValidAmount(data.amount)
+        && data.currency is string && data.currency.size() == 3 && data.currency == 'INR'
+        && data.payerName is string && data.payerName.size() >= 1 && data.payerName.size() <= 80
+        && data.payerUpiId is string && data.payerUpiId.size() <= 120
+        && isValidUtr(data.utrNumber)
+        && data.paidAt is timestamp;
+    }
+
+    // Saved UPI Merchant Profiles
+    match /merchants/{merchantId} {
+      allow get: if isSignedIn()
+        && isValidId(merchantId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isSignedIn()
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(merchantId)
+        && isValidMerchant(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(merchantId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Dynamic UPI QR Transactions Ledger
+    match /transactions/{txnRef} {
+      allow get: if isSignedIn()
+        && isValidTxnRef(txnRef)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isSignedIn()
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidTxnRef(txnRef)
+        && isValidTransaction(incoming(), txnRef)
+        && incoming().status == 'GENERATED'
+        && !('payerName' in incoming())
+        && !('payerUpiId' in incoming())
+        && !('utrNumber' in incoming())
+        && !('paidAt' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidTxnRef(txnRef)
+        && isValidTransaction(incoming(), txnRef)
+        && existing().ownerId == request.auth.uid
+        && existing().status == 'GENERATED'
+        && incoming().ownerId == existing().ownerId
+        && incoming().txnRef == existing().txnRef
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Atomic Customer Scan & Pay Settlement
+          (
+            incoming().status == 'PAID'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'payerName', 'payerUpiId', 'utrNumber', 'paidAt'])
+            && 'payerName' in incoming()
+            && 'utrNumber' in incoming()
+            && 'paidAt' in incoming()
+            && incoming().paidAt == request.time
+            && existsAfter(/databases/$(database)/documents/payments/$(txnRef))
+            && getAfter(/databases/$(database)/documents/payments/$(txnRef)).data.ownerId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/payments/$(txnRef)).data.amount == existing().amount
+            && getAfter(/databases/$(database)/documents/payments/$(txnRef)).data.utrNumber == incoming().utrNumber
+          )
+          ||
+          // Action 2: Automatic or Manual 5-Minute QR Expiry
+          (
+            incoming().status == 'EXPIRED'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Immutable Customer Payment Receipts (1:1 Atomic Settlement with Transactions)
+    match /payments/{txnRef} {
+      allow get: if isSignedIn()
+        && isValidTxnRef(txnRef)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isSignedIn()
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidTxnRef(txnRef)
+        && isValidPayment(incoming(), txnRef)
+        && incoming().paidAt == request.time
+        && exists(/databases/$(database)/documents/transactions/$(txnRef))
+        && get(/databases/$(database)/documents/transactions/$(txnRef)).data.ownerId == request.auth.uid
+        && get(/databases/$(database)/documents/transactions/$(txnRef)).data.status == 'GENERATED'
+        && get(/databases/$(database)/documents/transactions/$(txnRef)).data.amount == incoming().amount
+        && get(/databases/$(database)/documents/transactions/$(txnRef)).data.upiId == incoming().upiId
+        && getAfter(/databases/$(database)/documents/transactions/$(txnRef)).data.status == 'PAID';
+
+      allow update, delete: if false;
+    }
+  }
+}
